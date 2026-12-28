@@ -16,17 +16,24 @@ function formatVelocity(v) {
   return `${v > 0 ? '+' : ''}${v.toFixed(2)}`
 }
 
-export default function ResearchGaps({ gaps = [], warnings = [] }) {
+/** onGenerate is left out when there is no analysis to work from. */
+export default function ResearchGaps({ gaps = [], onGenerate, loading, busy, error }) {
   if (!gaps.length) {
-    const failed = warnings.includes('research_gaps_failed')
-    const disabled = warnings.includes('research_gaps_disabled')
     return (
-      <div className="glass-card" style={{ padding: '32px', textAlign: 'center', color: 'var(--muted)' }}>
-        {failed
-          ? 'Research ideas could not be generated right now. Please try again later.'
-          : disabled
-          ? 'Research ideas are turned off on this server.'
-          : 'No research ideas available. Run an analysis to generate AI-powered insights.'}
+      <div className="glass-card gaps-prompt">
+        {onGenerate ? (
+          <>
+            <h3 className="chart-title">Find gaps in this field</h3>
+            <p>AI reads the fastest-growing topics and paper titles from this search, then suggests three research ideas.</p>
+            <button type="button" className="search-button" onClick={onGenerate} disabled={busy} aria-busy={loading}>
+              {loading ? 'Finding gaps…' : 'Find research gaps'}
+            </button>
+            <div aria-live="polite">
+              {error && <p className="form-message form-error">{error}</p>}
+              {busy && !loading && <p className="metric-label">Another search is being checked. Please wait for it to finish.</p>}
+            </div>
+          </>
+        ) : <p>Run an analysis first, then come back here to find research gaps.</p>}
       </div>
     )
   }

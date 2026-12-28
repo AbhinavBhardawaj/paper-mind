@@ -1,4 +1,6 @@
-const cardColors = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--navy)']
+import { topicLabel } from '../lib/papers'
+
+const TREND_TEXT = { '↑': 'Growing', '↓': 'Declining', '→': 'Stable' }
 
 export default function TopicTable({ topicMap, velocity, momentum, forecast, onViewAll }) {
   let topicIds = Object.keys(topicMap || {}).slice(0, 4)
@@ -11,7 +13,7 @@ export default function TopicTable({ topicMap, velocity, momentum, forecast, onV
     topicIds = velocity.slice(0, 4).map((item) => String(item.topic_id))
   }
 
-  const rows = topicIds.map((id, index) => {
+  const rows = topicIds.map((id) => {
     const topicId = Number(id)
     const keywords = topicMap?.[id]?.slice(0, 3) ?? ['Unknown']
     const velocityItem = Array.isArray(velocity) ? velocity.find((item) => item?.topic_id === topicId) : null
@@ -26,7 +28,6 @@ export default function TopicTable({ topicMap, velocity, momentum, forecast, onV
       momentum: Number(momentumItem?.momentum ?? 0),
       forecast: Number(forecastItem?.predicted_score ?? 0),
       trend,
-      accent: cardColors[index % cardColors.length],
     }
   })
 
@@ -48,12 +49,9 @@ export default function TopicTable({ topicMap, velocity, momentum, forecast, onV
         {rows.map((row) => (
           <div key={row.topicId} className="topic-card">
             <div className="topic-card-top">
-              <span className="topic-card-id">ID: {row.topicId}</span>
-              <span className="topic-card-trend" style={{ color: row.accent }}>
-                {row.trend} {Math.round(row.momentum * 10)}%
-              </span>
+              <span className="topic-card-trend">{row.trend} {TREND_TEXT[row.trend] ?? 'Stable'}</span>
             </div>
-            <h3 className="topic-card-title">{row.keywords[0]}</h3>
+            <h3 className="topic-card-title">{topicLabel(topicMap, row.topicId)}</h3>
             <div className="topic-card-tags">
               {row.keywords.map((keyword) => (
                 <span key={keyword} className="topic-pill">
@@ -63,7 +61,7 @@ export default function TopicTable({ topicMap, velocity, momentum, forecast, onV
             </div>
             <div className="topic-card-meta">
               <span>Momentum Score</span>
-              <span className="font-data-mono">{row.momentum.toFixed(1)}</span>
+              <span className="font-data-mono">{row.momentum.toFixed(2)}</span>
             </div>
           </div>
         ))}

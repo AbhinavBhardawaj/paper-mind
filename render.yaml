@@ -1,0 +1,16 @@
+# Render Blueprint for the website only. The API runs on Google Cloud Run (see README).
+services:
+  - type: web
+    name: papermind-web
+    runtime: static
+    buildCommand: cd frontend && npm install && npm run build
+    staticPublishPath: ./frontend/dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL # the Cloud Run address, without a trailing slash
+        sync: false
+      - key: VITE_GOOGLE_CLIENT_ID
+        sync: false

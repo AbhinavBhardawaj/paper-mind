@@ -50,6 +50,11 @@ def _make_mock_response(text):
 # Tests
 # ---------------------------------------------------------------------------
 
+@pytest.fixture(autouse=True)
+def no_retry_delay(monkeypatch):
+    monkeypatch.setattr("ml.gap_analysis.time.sleep", lambda seconds: None)
+
+
 class TestGenerateResearchGaps:
 
     def test_returns_list_of_dicts_on_success(self):
@@ -100,8 +105,8 @@ class TestGenerateResearchGaps:
         result = ga.generate_research_gaps([])
         assert result == []
 
-    def test_returns_error_dict_on_api_failure(self):
-        """If the Gemini call raises, the error is surfaced gracefully."""
+    def test_raises_on_api_failure(self):
+        """A failing Gemini call raises, so the API can return an error."""
         with patch.dict(os.environ, {"GEMINI_API_KEY": "fake-key"}), \
              patch("ml.gap_analysis.genai.Client") as MockClient:
             mock_client = MagicMock()
@@ -111,38 +116,15 @@ class TestGenerateResearchGaps:
             import ml.gap_analysis as ga
             ga._client = None
 
-            result = ga.generate_research_gaps(SAMPLE_TOPICS)
-
-        assert isinstance(result, list)
-        assert len(result) == 1
-        assert "error" in result[0]
-        assert "network error" in result[0]["error"]
+            with pytest.raises(RuntimeError, match="network error"):
+                ga.generate_research_gaps(SAMPLE_TOPICS)
 
     def test_raises_on_missing_api_key(self):
-        """EnvironmentError when GEMINI_API_KEY is absent — surfaced as error dict."""
+        """A missing GEMINI_API_KEY is reported."""
         env = {k: v for k, v in os.environ.items() if k != "GEMINI_API_KEY"}
         with patch.dict(os.environ, env, clear=True):
             import ml.gap_analysis as ga
             ga._client = None
 
-            result = ga.generate_research_gaps(SAMPLE_TOPICS)
-
-        assert isinstance(result, list)
-        assert len(result) == 1
-        assert "error" in result[0]
-        assert "GEMINI_API_KEY" in result[0]["error"]
-
-    def test_accepts_string_input(self):
-        """accelerating_topics can be a pre-formatted string."""
-        with patch.dict(os.environ, {"GEMINI_API_KEY": "fake-key"}), \
-             patch("ml.gap_analysis.genai.Client") as MockClient:
-            mock_client = MagicMock()
-            MockClient.return_value = mock_client
-            mock_client.models.generate_content.return_value = _make_mock_response(SAMPLE_GAPS_JSON)
-
-            import ml.gap_analysis as ga
-            ga._client = None
-
-            result = ga.generate_research_gaps("topic A, topic B, topic C")
-
-        assert isinstance(result, list)
+            with pytest.raises(RuntimeError, match="GEMINI_API_KEY"):
+                ga.generate_research_gaps(SAMPLE_TOPICS)

@@ -2,7 +2,7 @@ import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
 import './styles.css'
 import Dashboard from './pages/Dashboard'
 import LandingPage, { SAMPLE_QUERY } from './pages/LandingPage'
-import { ForgotPasswordPage, LoginPage, ResetPasswordPage, SignupPage } from './pages/AuthPages'
+import { ForgotPasswordPage, LoginPage, SignupPage } from './pages/AuthPages'
 import ProtectedRoute from './auth/ProtectedRoute'
 import { AuthProvider, useAuth } from './auth/AuthContext'
 import sampleResult from './assets/sample-result.json'
@@ -31,7 +31,6 @@ function AppRoutes() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/signup" element={<SignupPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/app" element={<ProtectedRoute><Dashboard user={user} onSignOut={signOut} /></ProtectedRoute>} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>

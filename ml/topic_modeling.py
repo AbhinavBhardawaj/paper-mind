@@ -4,7 +4,15 @@ from bertopic import BERTopic
 from sentence_transformers import SentenceTransformer
 from sklearn.feature_extraction.text import CountVectorizer, ENGLISH_STOP_WORDS
 from umap import UMAP
-from hdbscan import HDBSCAN
+
+try:
+    from hdbscan import HDBSCAN
+    HDBSCAN_EXTRA = {"prediction_data": True}
+except ImportError:
+    # hdbscan has no prebuilt wheel for some Python versions and needs a C compiler;
+    # scikit-learn ships an equivalent clusterer.
+    from sklearn.cluster import HDBSCAN
+    HDBSCAN_EXTRA = {}
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +37,7 @@ def run_topic_modeling(papers):
     size = max(2, min(15, n // 10))
     hdbscan_model = HDBSCAN(
         min_cluster_size=size, min_samples=1,
-        metric="euclidean", prediction_data=True,
+        metric="euclidean", **HDBSCAN_EXTRA,
     )
     vectorizer_model = CountVectorizer(
         stop_words=list(ALL_STOP_WORDS),
