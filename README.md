@@ -355,10 +355,27 @@ to
 
 **"Where is the field heading next?"**
 
-## Google OAuth setup
+## Accounts and setup
 
-PaperMind uses Google Identity Services for sign-in. Create an OAuth 2.0 Client ID with application type **Web application** in Google Cloud Console. Add each frontend origin (for local development, `http://localhost:5173`) to **Authorized JavaScript origins**. Copy the same client ID into `VITE_GOOGLE_CLIENT_ID` in `frontend/.env.local` and `GOOGLE_CLIENT_ID` in `backend/.env`; the API checks the token audience against it. Copy the examples in `frontend/.env.example` and `backend/.env.example`, then restart both servers. The browser client ID is public; never put a Google client secret in the frontend.
+People sign in with an email and password, with Google, or both. Accounts are stored in PostgreSQL when `DATABASE_URL` is set, and otherwise in a local file at `data/papermind.db`. Tables are created automatically on first start. Copy `backend/.env.example` to `backend/.env` and `frontend/.env.example` to `frontend/.env.local`, then restart both servers.
+
+Google sign-in is optional. In Google Cloud Console, create an OAuth client ID of type **Web application** and add each website address to **Authorized JavaScript origins** (for local development, both `http://localhost:5173` and `http://localhost`). Put the same client ID in `GOOGLE_CLIENT_ID` (backend) and `VITE_GOOGLE_CLIENT_ID` (frontend). If someone uses Google with an email that already has a password account, the accounts are joined and the old password is removed, because that email was never verified. They can add a new password in Settings.
+
+Password reset emails are not set up. To reset a password, run `python -m backend.reset_password EMAIL` on the server.
 
 From the repository root, install and run the backend with `backend\venv\Scripts\python.exe -m pip install -r requirements.txt` and `backend\venv\Scripts\python.exe -m uvicorn backend.api:app --reload --port 8000`. If you have not created `backend\venv` yet, make it with `py -m venv backend\venv` first. In a second terminal, run `cd frontend`, `npm install`, then `npm run dev -- --force` after dependency changes.
 
-The API validates Google-signed ID tokens against Google's rotating public keys, checks the configured client ID, issuer, expiry, and verified email, then uses Google's stable subject claim for per-user limits. It does not store passwords. `/health` is public and `/api/pipeline` requires sign-in. CORS controls which browser origins may read responses; CORS is not authentication. New uncached analyses are limited to 10 per user per UTC day. The initial counter is held in memory and resets when the API process restarts.
+Passwords are stored as salted scrypt hashes, and sessions last seven days. `/health` is public and `/api/pipeline` requires sign-in. CORS controls which browser origins may read responses; CORS is not authentication. New uncached analyses are limited to 10 per user per UTC day, counted in the database. Research gaps use Gemini tokens, so they are generated only when someone selects **Find research gaps** (`POST /api/research-gaps`), up to 10 times per user per day.
+
+To run the account tests on PostgreSQL as well, set `TEST_DATABASE_URL` to an empty throwaway database. Its tables are dropped.
+
+## Deploying to Render
+
+`render.yaml` describes the database, the API and the website.
+
+1. Push the code to GitHub. In Render choose **New > Blueprint** and select the repository.
+2. Enter the requested values. `VITE_API_URL` is the API's address and `ALLOWED_ORIGINS` is the website's address, both starting with `https://` and without a trailing slash.
+3. After the first deploy, check both addresses in Render. If either differs from what you entered, correct the variable and redeploy that service. The website must be rebuilt when a `VITE_` variable changes.
+4. Add the website's address to **Authorized JavaScript origins** in Google Cloud Console.
+
+The API needs an instance with 2 GB of memory. Free PostgreSQL databases on Render are deleted about 30 days after creation.

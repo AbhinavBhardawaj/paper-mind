@@ -15,6 +15,10 @@ LOOKBACK_DAYS = int(os.getenv("LOOKBACK_DAYS", 180))
 MAX_RESULTS = int(os.getenv("MAX_RESULTS", 150))
 
 
+class ArxivUnavailableError(RuntimeError):
+    """arXiv did not answer after every retry."""
+
+
 def _build_query(query):
     terms = re.findall(r"[A-Za-z0-9+\-]+", query)
     if not terms:
@@ -50,7 +54,7 @@ def fetch_papers(query, max_results=None):
             logger.exception("arXiv request failed (attempt %d)", attempt + 1)
             time.sleep(3 * (attempt + 1))
     else:
-        raise RuntimeError("arXiv API is unavailable right now. Try again later.")
+        raise ArxivUnavailableError("arXiv API is unavailable right now. Try again later.")
 
     feed = feedparser.parse(response.text)
     papers = []

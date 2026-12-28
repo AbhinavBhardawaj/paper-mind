@@ -1,41 +1,20 @@
+import { dateText, topicLabel } from '../lib/papers'
+
 export default function StatsCards({ result }) {
-  const papersCount = result?.papers?.length ?? 0
-  const activeTopics = result?.topic_map ? Object.keys(result.topic_map).length : 0
-  const momentumItems = Array.isArray(result?.momentum) ? result.momentum.filter((item) => item && typeof item.momentum === 'number') : []
-  const highestMomentum = momentumItems.length
-    ? momentumItems.reduce((winner, item) => (Number(item?.momentum ?? 0) > Number(winner?.momentum ?? 0) ? item : winner), momentumItems[0])
-    : null
-  const fastestGrowing = Array.isArray(result?.top_accelerating) ? result.top_accelerating[0] : null
+  const papers = result?.papers ?? []
+  const topicMap = result?.topic_map ?? {}
+  const dates = papers.map((p) => p.published_date).filter(Boolean).map(dateText).sort()
+  const ungrouped = papers.filter((p) => p.topic_id === -1).length
+  const top = (result?.momentum ?? []).reduce((best, item) => (!best || Number(item.momentum) > Number(best.momentum) ? item : best), null)
+  const fastest = (result?.velocity ?? []).reduce((best, item) => (!best || Number(item.velocity) > Number(best.velocity) ? item : best), null)
 
   const cards = [
-    {
-      title: 'Total Papers',
-      value: papersCount.toLocaleString(),
-      subtitle: `${result?.papers?.length ? '+12.4%' : 'Loading...'}`,
-      progress: 72,
-      accent: 'var(--primary)',
-    },
-    {
-      title: 'Active Topics',
-      value: activeTopics,
-      subtitle: 'Current',
-      progress: 45,
-      accent: 'var(--secondary)',
-    },
-    {
-      title: 'Highest Momentum',
-      value: highestMomentum ? Number(highestMomentum.momentum).toFixed(2) : '—',
-      subtitle: highestMomentum ? `Topic ${highestMomentum.topic_id}` : 'Loading...',
-      progress: 98,
-      accent: 'var(--tertiary)',
-    },
-    {
-      title: 'Fastest Growing',
-      value: fastestGrowing?.keywords ? fastestGrowing.keywords.join(', ') : '—',
-      subtitle: fastestGrowing ? 'Top Trend' : 'Loading...',
-      progress: 61,
-      accent: 'var(--error)',
-    },
+    { title: 'Papers analyzed', icon: 'library_books', value: papers.length.toLocaleString(), subtitle: dates.length ? `${dates[0]} to ${dates.at(-1)}` : '' },
+    { title: 'Topics found', icon: 'hub', value: Object.keys(topicMap).length, subtitle: ungrouped ? `${ungrouped} papers not grouped` : 'Every paper grouped' },
+    { title: 'Highest momentum', icon: 'bolt', value: top ? topicLabel(topicMap, top.topic_id) : '—', subtitle: top ? `Score ${Number(top.momentum).toFixed(2)}` : 'Not enough data' },
+    fastest && Number(fastest.velocity) <= 0
+      ? { title: 'Fastest growing', icon: 'trending_up', value: 'None', subtitle: 'No topic is growing right now' }
+      : { title: 'Fastest growing', icon: 'trending_up', value: fastest ? topicLabel(topicMap, fastest.topic_id) : '—', subtitle: fastest ? `Velocity +${Number(fastest.velocity).toFixed(2)}` : 'Not enough data' },
   ]
 
   return (
@@ -44,13 +23,10 @@ export default function StatsCards({ result }) {
         <div key={card.title} className="glass-card">
           <div className="kpi-title">
             <span>{card.title}</span>
-            <span className="material-symbols-outlined">{card.title === 'Fastest Growing' ? 'trending_up' : card.title === 'Highest Momentum' ? 'bolt' : card.title === 'Total Papers' ? 'library_books' : 'hub'}</span>
+            <span className="material-symbols-outlined" aria-hidden="true">{card.icon}</span>
           </div>
-          <div className="kpi-value">{card.value}</div>
+          <div className={`kpi-value${typeof card.value === 'string' && /[a-z]/i.test(card.value) ? ' is-text' : ''}`}>{card.value}</div>
           <div className="kpi-subtitle">{card.subtitle}</div>
-          <div className="kpi-progress">
-            <div className="kpi-progress-inner" style={{ width: `${card.progress}%`, background: card.accent }} />
-          </div>
         </div>
       ))}
     </section>

@@ -1,78 +1,60 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from './AuthContext'
+import { googleClientId } from './google'
 
-const GOOGLE_SCRIPT_ID = 'google-identity-services'
+const SCRIPT_ID = 'google-identity-services'
 
-export default function GoogleSignInButton({ text = 'signin_with', onSuccess }) {
-  const { clientId, configured, completeGoogleSignIn } = useAuth()
+export default function GoogleSignInButton({ text, onError }) {
+  const { signInWithGoogle } = useAuth()
   const buttonRef = useRef(null)
-  const [error, setError] = useState('')
-  const [scriptReady, setScriptReady] = useState(Boolean(window.google?.accounts?.id))
+  const handlers = useRef({})
+  const [ready, setReady] = useState(Boolean(window.google?.accounts?.id))
+
+  useEffect(() => { handlers.current = { signInWithGoogle, onError } })
 
   useEffect(() => {
-    if (!configured || window.google?.accounts?.id) return undefined
-    let active = true
-    let script = document.getElementById(GOOGLE_SCRIPT_ID)
-    const loaded = () => { if (active) setScriptReady(true) }
-    const failed = () => { if (active) setError('Google sign-in could not load. Check your connection and try again.') }
+    if (ready) return undefined
+    let script = document.getElementById(SCRIPT_ID)
     if (!script) {
       script = document.createElement('script')
-      script.id = GOOGLE_SCRIPT_ID
+      script.id = SCRIPT_ID
       script.src = 'https://accounts.google.com/gsi/client'
       script.async = true
-      script.defer = true
       document.head.appendChild(script)
+    }
+    const loaded = () => setReady(true)
+    const failed = () => {
+      script.remove() // so that the next visit tries again
+      handlers.current.onError('Google sign-in could not load. You can still use your email and password.')
     }
     script.addEventListener('load', loaded)
     script.addEventListener('error', failed)
-    if (window.google?.accounts?.id) loaded()
     return () => {
-      active = false
-      script?.removeEventListener('load', loaded)
-      script?.removeEventListener('error', failed)
+      script.removeEventListener('load', loaded)
+      script.removeEventListener('error', failed)
     }
-  }, [configured])
+  }, [ready])
 
   useEffect(() => {
-    if (!scriptReady || !configured || !buttonRef.current || !window.google?.accounts?.id) return undefined
-    let active = true
     const target = buttonRef.current
+    if (!ready || !target) return
     target.replaceChildren()
     window.google.accounts.id.initialize({
-      client_id: clientId,
-      callback: ({ credential }) => {
-        if (!active || !credential) return
+      client_id: googleClientId,
+      callback: async ({ credential }) => {
+        handlers.current.onError('')
         try {
-          completeGoogleSignIn(credential)
-          onSuccess?.()
-        } catch (signInError) {
-          setError(signInError.message || 'Google sign-in failed. Please try again.')
+          await handlers.current.signInWithGoogle(credential)
+        } catch (error) {
+          handlers.current.onError(error.message)
         }
       },
-      auto_select: false,
-      cancel_on_tap_outside: true,
     })
     window.google.accounts.id.renderButton(target, {
-      type: 'standard',
-      theme: 'outline',
-      size: 'large',
-      text,
-      shape: 'rectangular',
-      width: Math.min(Math.max(target.clientWidth, 240), 400),
-      logo_alignment: 'left',
+      type: 'standard', theme: 'outline', size: 'large', text, shape: 'rectangular', logo_alignment: 'center',
+      width: Math.min(Math.max(target.clientWidth, 200), 400),
     })
-    return () => { active = false }
-  }, [clientId, completeGoogleSignIn, configured, onSuccess, scriptReady, text])
+  }, [ready, text])
 
-  if (!configured) {
-    return <p className="form-message form-error" role="alert">Google sign-in is not configured. Add VITE_GOOGLE_CLIENT_ID to frontend/.env.local and restart Vite.</p>
-  }
-
-  return (
-    <div className="google-signin-wrap">
-      {!scriptReady && !error && <p className="google-button-loading" role="status">Loading Google sign-in…</p>}
-      <div ref={buttonRef} className="google-signin-button" />
-      <p className="form-live" aria-live="polite">{error && <span className="form-message form-error">{error}</span>}</p>
-    </div>
-  )
+  return <div ref={buttonRef} className="google-signin-button">{!ready && <span className="field-hint">Loading Google sign-in…</span>}</div>
 }

@@ -3,7 +3,7 @@ import { clearAuthSession, readAuthSession } from '../auth/session'
 
 const apiClient = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:8000',
-  timeout: 120000, // 2 minutes: a first analysis can take 30s or more
+  timeout: 240000, // rate limits at arXiv and Semantic Scholar can push one analysis past 2 minutes
   headers: {
     'Content-Type': 'application/json',
   },
@@ -16,13 +16,47 @@ apiClient.interceptors.request.use(async (config) => {
 })
 
 apiClient.interceptors.response.use((response) => response, async (error) => {
-  if (error.response?.status === 401 && window.location.pathname !== '/login') {
+  if (error.response?.status === 401 && !error.config?.skipAuthRedirect && window.location.pathname !== '/login') {
     clearAuthSession()
-    try { sessionStorage.setItem('papermind.authMessage', 'Your session expired. Sign in again.') } catch { /* storage may be unavailable */ }
     window.location.assign('/login?next=%2Fapp&reason=expired')
   }
   return Promise.reject(error)
 })
+
+/** Today's allowance, or null when the server cannot say. */
+export async function fetchUsage() {
+  try {
+    return (await apiClient.get('/api/usage', { skipAuthRedirect: true, timeout: 10000 })).data
+  } catch {
+    return null
+  }
+}
+
+/** Account calls under /api/auth. Throws an Error whose message can be shown to the user. */
+export async function authRequest(path, body = {}) {
+  try {
+    return (await apiClient.post(`/api/auth/${path}`, body, { skipAuthRedirect: path !== 'password', timeout: 15000 })).data
+  } catch (error) {
+    const detail = error.response?.data?.detail
+    const fallback = error.response ? 'Something went wrong. Check your details and try again.' : 'Could not reach the server. Check your connection and try again.'
+    throw new Error(typeof detail === 'string' ? detail : fallback, { cause: error })
+  }
+}
+
+/** Costs AI tokens on the server, so call it only when the user asks. */
+export async function fetchResearchGaps(query, result) {
+  const topics = result.top_accelerating.slice(0, 5)
+    .map(({ topic_id, velocity, keywords }) => ({ topic_id, velocity, keywords: keywords.slice(0, 10) }))
+  const ids = new Set(topics.map((topic) => topic.topic_id))
+  const papers = result.papers.filter((paper) => ids.has(paper.topic_id))
+    .map((paper) => ({ topic_id: paper.topic_id, title: String(paper.title ?? '').slice(0, 500) }))
+  try {
+    return (await apiClient.post('/api/research-gaps', { query, topics, papers })).data.research_gaps
+  } catch (error) {
+    const detail = error.response?.data?.detail
+    throw new Error(typeof detail === 'string' ? detail : 'Research gaps could not be generated. Please try again.', { cause: error })
+  }
+}
 
 export async function runPipeline(query) {
   console.log('[API] PIPELINE_START:', { query })
@@ -45,7 +79,6 @@ export async function runPipeline(query) {
       velocityCount: data.velocity?.length ?? 0,
       momentumCount: data.momentum?.length ?? 0,
       forecastCount: data.forecast?.length ?? 0,
-      gapCount: data.research_gaps?.length ?? 0,
       warnings: data.warnings ?? [],
       topicMapSize: Object.keys(data.topic_map || {}).length,
     })

@@ -188,8 +188,8 @@ export default function LandingPage() {
         <section className="landing-section sample-section site-container">
           <div className="section-intro"><h2>What you get</h2><p>Explore the same analysis components used in the dashboard.</p></div>
           <div className="sample-components">
-            <VelocityChart velocity={sampleResult.velocity ?? []} compact />
-            <div className="sample-gap-preview"><ResearchGaps gaps={sampleResult.research_gaps ?? []} warnings={sampleResult.warnings ?? []} /></div>
+            <VelocityChart velocity={sampleResult.velocity ?? []} topicMap={sampleResult.topic_map} compact />
+            <div className="sample-gap-preview"><ResearchGaps gaps={sampleResult.research_gaps ?? []} /></div>
           </div>
           <Link className="site-button secondary-button sample-link" to="/demo">See the full example</Link>
         </section>

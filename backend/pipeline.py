@@ -15,12 +15,6 @@ from ml.topic_modeling import run_topic_modeling
 
 logger = logging.getLogger(__name__)
 
-try:
-    from ml.gap_analysis import generate_research_gaps
-except Exception:
-    logger.exception("[PIPELINE] gap_analysis unavailable; research gaps disabled")
-    generate_research_gaps = None
-
 MIN_PAPERS = int(os.getenv("MIN_PAPERS", 10))
 
 
@@ -80,19 +74,6 @@ def run_pipeline(query):
         "top_accelerating", get_top_accelerating, velocity, topic_map, n=5
     )
 
-    # Research ideas (Gemini): optional, never sends error details to the client
-    research_gaps = []
-    if generate_research_gaps is None or not os.getenv("GEMINI_API_KEY"):
-        warnings.append("research_gaps_disabled")
-    else:
-        try:
-            research_gaps = _step(
-                "research_gaps", generate_research_gaps,
-                top_accelerating, query=query, papers=papers,
-            )
-        except Exception:
-            warnings.append("research_gaps_failed")
-
     serializable_papers = [
         {**p, "published_date": _iso(p.get("published_date"))} for p in papers
     ]
@@ -107,6 +88,5 @@ def run_pipeline(query):
         "momentum": momentum,
         "forecast": forecast,
         "top_accelerating": top_accelerating,
-        "research_gaps": research_gaps,
         "warnings": warnings,
     }

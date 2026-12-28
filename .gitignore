@@ -34,3 +34,8 @@ venv/
 server.log
 result*.json
 __pycache__/
+
+# Accounts database
+data/*.db*
+
+node_modules/

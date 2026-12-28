@@ -89,12 +89,6 @@
 .auth-aux-row { display: flex; justify-content: flex-end; margin-top: -8px; }
 .auth-panel a:not(.site-wordmark) { color: var(--navy); font-weight: 600; text-underline-offset: 3px; }
 .auth-submit { width: 100%; }
-.google-signin-wrap { display: grid; justify-items: center; gap: 12px; min-width: 0; }
-.google-signin-button { display: flex; width: 100%; min-height: 44px; justify-content: center; }
-.google-signin-button iframe { max-width: 100%; }
-.google-button-loading, .google-auth-note { margin: 0; color: var(--muted); font-size: 13px; text-align: center; }
-.google-auth-note { margin-top: 16px; }
-.google-recovery-link { width: 100%; }
 .form-live:empty { display: none; }
 .form-message { margin: 0; padding: 10px 12px; border-radius: 8px; font-size: 14px; }
 .form-error { background: #fbe9e6; color: #72291f; }

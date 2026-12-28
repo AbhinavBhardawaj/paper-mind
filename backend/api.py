@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import logging
 import math
@@ -7,16 +8,14 @@ import time
 from collections import OrderedDict
 from datetime import date, datetime, time as datetime_time, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 try:
     import resource
 except ImportError:
     resource = None
 
-import jwt
 from fastapi import Depends, FastAPI, HTTPException
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
@@ -24,12 +23,17 @@ from dotenv import load_dotenv
 # Load backend settings regardless of the directory used to launch Uvicorn.
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
+from backend import db
+from backend.auth import current_user_id, router as auth_router
+from backend.data_fetch import ArxivUnavailableError
 from backend.pipeline import run_pipeline
 from contextlib import asynccontextmanager
+from ml.gap_analysis import generate_research_gaps
 from ml.topic_modeling import warmup
 
 @asynccontextmanager
 async def lifespan(app):
+    db.init_db()
     asyncio.create_task(asyncio.to_thread(warmup))
     yield
 
@@ -55,38 +59,35 @@ CACHE_MAX = int(os.getenv("CACHE_MAX", 50))
 CACHE: "OrderedDict[str, tuple[Any, float]]" = OrderedDict()
 IN_FLIGHT: dict[str, asyncio.Task] = {}
 PIPELINE_SLOTS = asyncio.Semaphore(int(os.getenv("MAX_CONCURRENT_PIPELINES", 1)))
-bearer_scheme = HTTPBearer(auto_error=False)
 DAILY_NEW_ANALYSIS_LIMIT = 10
-# Process-local by design; counts reset when the API process restarts.
-DAILY_ANALYSIS_COUNTS: dict[tuple[str, date], int] = {}
-GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
-GOOGLE_JWKS = jwt.PyJWKClient("https://www.googleapis.com/oauth2/v3/certs", cache_keys=True)
+DAILY_GAPS_LIMIT = 10
+GAPS_CACHE_MAX = 200
+GAPS_CACHE: "OrderedDict[str, list]" = OrderedDict()
+app.include_router(auth_router)
 
 
 class QueryRequest(BaseModel):
     query: str = Field(..., max_length=200)
 
 
-def current_user_id(credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme)) -> str:
-    token = credentials.credentials if credentials else None
-    if not token or not GOOGLE_CLIENT_ID:
-        raise HTTPException(status_code=401, detail="Sign in to analyze a topic.")
-    try:
-        signing_key = GOOGLE_JWKS.get_signing_key_from_jwt(token)
-        claims = jwt.decode(
-            token,
-            signing_key.key,
-            algorithms=["RS256"],
-            audience=GOOGLE_CLIENT_ID,
-            issuer=["accounts.google.com", "https://accounts.google.com"],
-            options={"require": ["exp", "iat", "aud", "sub"]},
-        )
-        user_id = claims.get("sub")
-        if not isinstance(user_id, str) or not user_id or claims.get("email_verified") is not True:
-            raise jwt.InvalidTokenError("Missing or unverified Google identity")
-        return user_id
-    except Exception:
-        raise HTTPException(status_code=401, detail="Sign in to analyze a topic.") from None
+Keyword = Annotated[str, Field(max_length=100)]
+
+
+class GapTopic(BaseModel):
+    topic_id: int
+    velocity: float | None = None
+    keywords: list[Keyword] = Field(..., max_length=10)
+
+
+class GapPaper(BaseModel):
+    topic_id: int | None = None
+    title: str = Field(..., max_length=500)
+
+
+class GapsRequest(QueryRequest):
+    """Sent by the browser so that analyses reopened from the library work too."""
+    topics: list[GapTopic] = Field(..., min_length=1, max_length=5)
+    papers: list[GapPaper] = Field(..., max_length=500)
 
 
 def _json_default(o: Any):
@@ -157,6 +158,35 @@ def health():
     return {"status": "ok"}
 
 
+def _next_reset(today: date) -> datetime:
+    return datetime.combine(today + timedelta(days=1), datetime_time.min, tzinfo=timezone.utc)
+
+
+async def _compute_counted(query: str, user_id: str, day: str):
+    """Give the analysis back if our side failed. ValueError means the query itself was unusable."""
+    try:
+        return await _compute(query)
+    except ValueError:
+        raise
+    except Exception:
+        await asyncio.to_thread(db.release_analysis, user_id, day)
+        raise
+    finally:
+        IN_FLIGHT.pop(query, None)
+
+
+@app.get("/api/usage")
+def usage(user_id: str = Depends(current_user_id)):
+    today = datetime.now(timezone.utc).date()
+    used = db.analyses_used(user_id, today.isoformat())
+    return {
+        "limit": DAILY_NEW_ANALYSIS_LIMIT,
+        "used": used,
+        "remaining": max(0, DAILY_NEW_ANALYSIS_LIMIT - used),
+        "resets_at": _next_reset(today).isoformat(),
+    }
+
+
 @app.post("/api/pipeline")
 async def pipeline(request: QueryRequest, user_id: str = Depends(current_user_id)):
     query = request.query.strip().lower()
@@ -169,27 +199,67 @@ async def pipeline(request: QueryRequest, user_id: str = Depends(current_user_id
 
     task = IN_FLIGHT.get(query)
     if task is None:
-        now = datetime.now(timezone.utc)
-        today = now.date()
-        count_key = (user_id, today)
-        count = DAILY_ANALYSIS_COUNTS.get(count_key, 0)
-        if count >= DAILY_NEW_ANALYSIS_LIMIT:
-            reset_at = datetime.combine(today + timedelta(days=1), datetime_time.min, tzinfo=timezone.utc)
+        today = datetime.now(timezone.utc).date()
+        day = today.isoformat()
+        if not await asyncio.to_thread(db.claim_analysis, user_id, day, DAILY_NEW_ANALYSIS_LIMIT):
+            reset_at = _next_reset(today)
             raise HTTPException(
                 status_code=429,
                 detail=f"Daily limit reached ({DAILY_NEW_ANALYSIS_LIMIT} new analyses). Try again after {reset_at.isoformat()} UTC.",
             )
-        DAILY_ANALYSIS_COUNTS[count_key] = count + 1
-        task = asyncio.create_task(_compute(query))
-        IN_FLIGHT[query] = task
-        task.add_done_callback(lambda _t, q=query: IN_FLIGHT.pop(q, None))
+        task = IN_FLIGHT.get(query)
+        if task is None:
+            task = asyncio.create_task(_compute_counted(query, user_id, day))
+            IN_FLIGHT[query] = task
+        else:  # someone started the same query while we were counting
+            await asyncio.to_thread(db.release_analysis, user_id, day)
 
     try:
         data, elapsed = await asyncio.shield(task)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
+    except ArxivUnavailableError:
+        raise HTTPException(
+            status_code=503,
+            detail="arXiv is not responding right now. This did not use one of your daily analyses. Try again in a few minutes.",
+        ) from None
     except Exception:
         logger.exception("[PIPELINE] failed query=%r", query)
         raise HTTPException(status_code=500, detail="Pipeline failed. Check server logs.")
 
     return {"cached": False, "data": data, "elapsed_seconds": elapsed}
+
+
+@app.post("/api/research-gaps")
+async def research_gaps(request: GapsRequest, user_id: str = Depends(current_user_id)):
+    """Runs only when someone asks for it, because every new answer costs Gemini tokens."""
+    if not os.getenv("GEMINI_API_KEY"):
+        raise HTTPException(status_code=503, detail="Research gaps are not set up on this server.")
+
+    key = hashlib.sha256(request.model_dump_json().encode()).hexdigest()
+    if key in GAPS_CACHE:
+        GAPS_CACHE.move_to_end(key)
+        return {"research_gaps": GAPS_CACHE[key]}
+
+    day = datetime.now(timezone.utc).date().isoformat()
+    counter = f"gaps:{user_id}"  # counted apart from analyses
+    if not await asyncio.to_thread(db.claim_analysis, counter, day, DAILY_GAPS_LIMIT):
+        raise HTTPException(
+            status_code=429,
+            detail=f"You have used all {DAILY_GAPS_LIMIT} research gap requests for today. Try again tomorrow.",
+        )
+    body = request.model_dump()
+    try:
+        gaps = await asyncio.to_thread(
+            generate_research_gaps, body["topics"], query=body["query"], papers=body["papers"]
+        )
+    except Exception:
+        logger.exception("[GAPS] failed query=%r", request.query)
+        await asyncio.to_thread(db.release_analysis, counter, day)
+        raise HTTPException(
+            status_code=502, detail="Research gaps could not be generated right now. Please try again."
+        ) from None
+    GAPS_CACHE[key] = gaps
+    while len(GAPS_CACHE) > GAPS_CACHE_MAX:
+        GAPS_CACHE.popitem(last=False)
+    return {"research_gaps": gaps}

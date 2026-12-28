@@ -1,10 +1,12 @@
-import { useCallback } from 'react'
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import GoogleSignInButton from '../auth/GoogleSignInButton'
+import { googleClientId } from '../auth/google'
+import PasswordField from '../components/PasswordField'
 
 function nextPath(value) {
-  return value?.startsWith('/') && !value.startsWith('//') ? value : '/app'
+  return value?.startsWith('/') && !/^\/[/\\]/.test(value) ? value : '/app'
 }
 
 function AuthLayout({ title, description, children, footer }) {
@@ -21,44 +23,78 @@ function AuthLayout({ title, description, children, footer }) {
   )
 }
 
-function GoogleAuthPage({ signup = false }) {
-  const { user } = useAuth()
+function AuthFormPage({ signup = false }) {
+  const { user, signIn, signUp } = useAuth()
   const [searchParams] = useSearchParams()
-  const navigate = useNavigate()
-  const next = nextPath(searchParams.get('next'))
-  const finishSignIn = useCallback(() => navigate(next, { replace: true }), [navigate, next])
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const query = searchParams.has('next') ? `?next=${encodeURIComponent(nextPath(searchParams.get('next')))}` : ''
 
-  if (user) return <Navigate to={next} replace />
+  if (user) return <Navigate to={nextPath(searchParams.get('next'))} replace />
+
+  const submit = async (event) => {
+    event.preventDefault()
+    setError('')
+    setBusy(true)
+    try {
+      await (signup ? signUp(name, email, password) : signIn(email, password))
+    } catch (submitError) {
+      setError(submitError.message)
+      setBusy(false)
+    }
+  }
 
   return (
     <AuthLayout
       title={signup ? 'Create your account' : 'Sign in'}
-      description={signup ? 'Use your Google account to start your research workspace.' : 'Continue to your PaperMind research workspace.'}
-      footer={<>By continuing, you agree to use PaperMind responsibly. <Link to="/">Back to home</Link></>}
+      description={signup ? 'Start exploring where your research field is heading.' : 'Continue to your PaperMind research workspace.'}
+      footer={signup
+        ? <>Already have an account? <Link to={`/login${query}`}>Sign in</Link></>
+        : <>New to PaperMind? <Link to={`/signup${query}`}>Create an account</Link></>}
     >
-      {searchParams.get('reason') === 'expired' && <p className="form-message form-error" role="status">Your session expired. Sign in again.</p>}
-      <GoogleSignInButton text={signup ? 'signup_with' : 'signin_with'} onSuccess={finishSignIn} />
-      <p className="google-auth-note">PaperMind uses Google to verify your identity. Your Google password is never shared with PaperMind.</p>
+      {searchParams.get('reason') === 'expired' && !error && <p className="form-message form-error" role="status">Your session expired. Sign in again.</p>}
+      {googleClientId && (
+        <>
+          <GoogleSignInButton text={signup ? 'signup_with' : 'signin_with'} onError={setError} />
+          <div className="auth-divider"><span>or use your email</span></div>
+        </>
+      )}
+      <form className="auth-form" onSubmit={submit}>
+        {signup && (
+          <div className="form-field">
+            <label htmlFor="auth-name">Name</label>
+            <input id="auth-name" required maxLength={80} autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} />
+          </div>
+        )}
+        <div className="form-field">
+          <label htmlFor="auth-email">Email</label>
+          <input id="auth-email" type="email" required maxLength={254} autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+        </div>
+        <PasswordField label="Password" value={password} onChange={setPassword} autoComplete={signup ? 'new-password' : 'current-password'} {...(signup && { hint: 'At least 8 characters', minLength: 8 })} />
+        {!signup && <div className="auth-aux-row"><Link to="/forgot-password">Forgot password?</Link></div>}
+        <div aria-live="assertive">{error && <p className="form-message form-error">{error}</p>}</div>
+        <button type="submit" className="site-button primary-button" disabled={busy}>
+          {signup ? (busy ? 'Creating account…' : 'Create account') : (busy ? 'Signing in…' : 'Sign in')}
+        </button>
+      </form>
     </AuthLayout>
   )
 }
 
+// Distinct keys, so moving between the two pages starts with an empty form
 export function LoginPage() {
-  return <GoogleAuthPage />
+  return <AuthFormPage key="login" />
 }
 
 export function SignupPage() {
-  return <GoogleAuthPage signup />
+  return <AuthFormPage key="signup" signup />
 }
 
 export function ForgotPasswordPage() {
   return (
-    <AuthLayout title="Use your Google account" description="PaperMind sign-in is managed by Google. If you cannot access your account, recover it through Google, then return here." footer={<Link to="/login">Back to sign in</Link>}>
-      <a className="site-button secondary-button google-recovery-link" href="https://accounts.google.com/signin/recovery" target="_blank" rel="noreferrer">Recover a Google account</a>
-    </AuthLayout>
+    <AuthLayout title="Forgot your password?" description="Reset emails are not available yet. Ask the person who runs this PaperMind server to reset your password for you." footer={<Link to="/login">Back to sign in</Link>} />
   )
-}
-
-export function ResetPasswordPage() {
-  return <ForgotPasswordPage />
 }

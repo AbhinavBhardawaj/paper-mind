@@ -6,12 +6,17 @@ import VelocityChart from '../components/VelocityChart'
 import MomentumChart, { MomentumCombinations } from '../components/MomentumChart'
 import ForecastChart from '../components/ForecastChart'
 import TopicTable from '../components/TopicTable'
-import { runPipeline } from '../services/api'
+import PapersTable from '../components/PapersTable'
+import LibraryPage, { RecentAnalyses } from '../components/LibraryPage'
+import SettingsPage from '../components/SettingsPage'
+import SupportPage from '../components/SupportPage'
+import { fetchResearchGaps, fetchUsage, runPipeline } from '../services/api'
+import { paperKey } from '../lib/papers'
+import { useLibrary } from '../lib/useLibrary'
 import ResearchGaps from '../components/ResearchGaps'
 import AnalysisLoader from '../components/AnalysisLoader'
 import { Link, useNavigate } from 'react-router-dom'
 
-const PAGE_SIZE = 6
 const SIDEBAR_KEY = 'papermind.sidebarCollapsed'
 
 function readCollapsed() {
@@ -21,103 +26,6 @@ function readCollapsed() {
   } catch {
     return false
   }
-}
-
-// 1 … 4 5 6 … 25 instead of one button per page
-function pageWindow(current, count) {
-  const pages = new Set([1, count, current - 1, current, current + 1])
-  const sorted = [...pages].filter((p) => p >= 1 && p <= count).sort((a, b) => a - b)
-  const out = []
-  sorted.forEach((p, i) => {
-    if (i > 0 && p - sorted[i - 1] > 1) out.push('…')
-    out.push(p)
-  })
-  return out
-}
-
-const authorsText = (a) => (Array.isArray(a) ? a.join(', ') : a || 'Unknown')
-const dateText = (d) => (d ? String(d).slice(0, 10) : 'Unknown')
-const topicName = (topicMap, id) => topicMap?.[id]?.[0] ?? `Topic ${id ?? '-'}`
-
-function PapersTable({ papers, topicMap, page, setPage, onDownload }) {
-  const pageCount = Math.max(1, Math.ceil(papers.length / PAGE_SIZE))
-  const current = papers.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
-
-  return (
-    <div className="glass-card table-card">
-      <div className="table-header">
-        <h2 className="table-title">Recent research papers</h2>
-        <div className="table-actions">
-          <button type="button" className="table-action-button" aria-label="Download CSV" onClick={onDownload}>
-            <span className="material-symbols-outlined">download</span>
-          </button>
-        </div>
-      </div>
-      <div className="table-content">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Paper title</th>
-              <th>Authors</th>
-              <th>Date</th>
-              <th>Topic</th>
-              <th>Citations</th>
-            </tr>
-          </thead>
-          <tbody>
-            {papers.length ? (
-              current.map((paper, index) => (
-                <tr key={`${paper.id ?? paper.title}-${index}`} className="table-row">
-                  <td>{paper.title || paper.id || 'Untitled paper'}</td>
-                  <td>{authorsText(paper.authors ?? paper.authors_list)}</td>
-                  <td>{dateText(paper.published_date)}</td>
-                  <td>
-                    <span className="topic-pill">{topicName(topicMap, paper.topic_id)}</span>
-                  </td>
-                  <td>{paper.citation_count ?? paper.citations ?? '—'}</td>
-                </tr>
-              ))
-            ) : (
-              <tr>
-                <td colSpan="5" style={{ padding: '32px', textAlign: 'center', color: 'var(--muted)' }}>
-                  No papers loaded yet. Run an analysis to populate the table.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-      <div className="paper-footer">
-        <span>
-          Showing {current.length} of {papers.length.toLocaleString()} papers
-        </span>
-        <div className="table-actions">
-          <button type="button" className="table-action-button" onClick={() => setPage(Math.max(1, page - 1))} disabled={page === 1}>
-            Prev
-          </button>
-          {pageWindow(page, pageCount).map((p, i) =>
-            p === '…' ? (
-              <span key={`gap-${i}`} style={{ padding: '0 4px', color: 'var(--muted)' }}>…</span>
-            ) : (
-              <button
-                key={p}
-                type="button"
-                className="table-action-button"
-                aria-current={page === p ? 'page' : undefined}
-                style={page === p ? { background: 'var(--accent)', color: 'var(--accent-ink)' } : undefined}
-                onClick={() => setPage(p)}
-              >
-                {p}
-              </button>
-            )
-          )}
-          <button type="button" className="table-action-button" onClick={() => setPage(Math.min(pageCount, page + 1))} disabled={page === pageCount}>
-            Next
-          </button>
-        </div>
-      </div>
-    </div>
-  )
 }
 
 export default function Dashboard({ demo = false, sampleResult = null, sampleQuery = '', user = null, onSignOut }) {
@@ -135,7 +43,11 @@ export default function Dashboard({ demo = false, sampleResult = null, sampleQue
   const [error, setError] = useState('')
   const [result, setResult] = useState(() => (demo ? sampleResult : null))
   const [activePage, setActivePage] = useState('Dashboard')
-  const [papersPage, setPapersPage] = useState(1)
+  const [resultQuery, setResultQuery] = useState(demo ? sampleQuery : '')
+  const [notice, setNotice] = useState('')
+  const [usage, setUsage] = useState(null)
+  const [gapRequest, setGapRequest] = useState({}) // { query, loading, error }
+  const library = useLibrary(demo ? 'demo' : user?.id ?? 'local')
   const [collapsed, setCollapsed] = useState(readCollapsed)
   const [accountOpen, setAccountOpen] = useState(false)
   const [searchHelper] = useState(() => [
@@ -148,6 +60,10 @@ export default function Dashboard({ demo = false, sampleResult = null, sampleQue
   useEffect(() => {
     if (demo) return
     try { sessionStorage.removeItem('papermind.pendingQuery') } catch { /* storage may be unavailable */ }
+  }, [demo])
+
+  useEffect(() => {
+    if (!demo) fetchUsage().then(setUsage)
   }, [demo])
 
   useEffect(() => {
@@ -183,13 +99,16 @@ export default function Dashboard({ demo = false, sampleResult = null, sampleQue
     setLoading(true)
     setResult(null)
     try {
-      const data = await runPipeline(query.trim())
+      const searched = query.trim()
+      const data = await runPipeline(searched)
       setResult(data)
-      setPapersPage(1)
+      setResultQuery(searched)
+      library.addHistory(searched, data)
     } catch (fetchError) {
       setError(fetchError?.message || 'Unable to reach the analysis API.')
     } finally {
       setLoading(false)
+      fetchUsage().then(setUsage)
     }
   }
 
@@ -252,38 +171,43 @@ export default function Dashboard({ demo = false, sampleResult = null, sampleQue
     [result]
   )
 
-  const downloadPapers = () => {
-    if (!papers.length) return
-    const safe = (v) => (/^[=+\-@]/.test(String(v)) ? `'${v}` : v) // avoid spreadsheet formula injection
-    const headers = ['Title', 'Authors', 'Published date', 'Topic', 'Citations']
-    const rows = papers.map((paper) => [
-      paper.title || paper.id || 'Untitled paper',
-      authorsText(paper.authors),
-      dateText(paper.published_date),
-      topicName(topicMap, paper.topic_id),
-      paper.citation_count ?? paper.citations ?? 'N/A',
-    ])
-    const csv = [
-      headers.join(','),
-      ...rows.map((row) => row.map((v) => `"${String(safe(v)).replace(/"/g, '""')}"`).join(',')),
-    ].join('\n')
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
-    const link = document.createElement('a')
-    link.href = URL.createObjectURL(blob)
-    link.download = `paper-mind-${query.trim().replace(/\s+/g, '-').toLowerCase() || 'query'}.csv`
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    URL.revokeObjectURL(link.href)
+  const savedKeys = useMemo(() => new Set(library.saved.map(paperKey)), [library.saved])
+  const toggleSave = (paper, topic) => {
+    const ok = library.toggleSaved(paper, topic, resultQuery)
+    setNotice(ok ? '' : 'This browser is out of storage space, so the paper was not saved. Remove some recent analyses in your library.')
+  }
+  const generateGaps = async () => {
+    const source = result
+    const sourceQuery = resultQuery
+    setGapRequest({ query: sourceQuery, loading: true })
+    try {
+      const next = { ...source, research_gaps: await fetchResearchGaps(sourceQuery, source) }
+      // The user may have opened another analysis while waiting
+      setResult((current) => (current === source ? next : current))
+      library.updateHistory(sourceQuery, next)
+      setGapRequest({})
+    } catch (gapError) {
+      setGapRequest({ query: sourceQuery, error: gapError.message })
+    }
+  }
+  const currentGapRequest = gapRequest.query === resultQuery ? gapRequest : {}
+
+  const openHistory = (entry) => {
+    setResult(entry.result)
+    setResultQuery(entry.query)
+    setQuery(entry.query)
+    setError('')
+    setActivePage('Dashboard')
   }
 
   const papersTable = (
     <PapersTable
+      key={resultQuery}
       papers={papers}
       topicMap={topicMap}
-      page={papersPage}
-      setPage={setPapersPage}
-      onDownload={downloadPapers}
+      fileName={resultQuery}
+      savedKeys={savedKeys}
+      onToggleSave={demo ? undefined : toggleSave}
     />
   )
 
@@ -307,7 +231,7 @@ export default function Dashboard({ demo = false, sampleResult = null, sampleQue
               aria-expanded={!collapsed}
               onClick={toggleSidebar}
             >
-              <span className="material-symbols-outlined">{collapsed ? 'menu' : 'menu_open'}</span>
+              <span className="material-symbols-outlined" aria-hidden="true">{collapsed ? 'menu' : 'menu_open'}</span>
             </button>
             <div>
               <h1 className="topbar-title">PaperMind</h1>
@@ -318,7 +242,7 @@ export default function Dashboard({ demo = false, sampleResult = null, sampleQue
             {demo ? <Link className="site-button secondary-button" to="/login">Sign in</Link> : (
               <div className="account-menu-wrap">
                 <button type="button" className="icon-circle" aria-label="Account menu" aria-haspopup="menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((open) => !open)}>
-                  <span className="material-symbols-outlined">account_circle</span>
+                  <span className="material-symbols-outlined" aria-hidden="true">account_circle</span>
                 </button>
                 {accountOpen && (
                   <div className="account-menu" role="menu">
@@ -340,29 +264,37 @@ export default function Dashboard({ demo = false, sampleResult = null, sampleQue
             <h2 id="search-hub-title">What field are we exploring today?</h2>
             <SearchBar query={query} setQuery={setQuery} onSearch={handleSearch} loading={loading} inputRef={inputRef} />
             <p className="search-hint">{searchHelper}</p>
+            {usage && <p className="search-hint">{usage.remaining} of {usage.limit} analyses left today</p>}
+            {library.history.length > 0 && (
+              <div className="hub-history">
+                <h3>Pick up where you left off</h3>
+                <RecentAnalyses history={library.history} onOpen={openHistory} />
+              </div>
+            )}
           </section>
-        ) : (
+        ) : ['Library', 'Settings', 'Support'].includes(activePage) ? null : (
           <SearchBar query={query} setQuery={setQuery} onSearch={handleSearch} loading={loading} inputRef={inputRef} compact />
         )}
 
         {error && <div className="error-card" role="alert">{error}</div>}
+        {notice && <div className="error-card" role="alert">{notice}</div>}
 
         {loading && (
           <div className="glass-card empty-state analysis-loading" role="status" aria-live="polite">
             <AnalysisLoader />
             <div className="analysis-loading-copy">
               <strong>Mapping the research landscape</strong>
-              <p>Collecting papers, calculating topic momentum, and preparing your forecast and research ideas. This may take up to 30 seconds.</p>
+              <p>Collecting papers, calculating topic momentum, and preparing your forecast. This usually takes under a minute, or a few minutes when arXiv is busy.</p>
             </div>
           </div>
         )}
 
-        {activePage === 'Dashboard' && (
+        {activePage === 'Dashboard' && result && (
           <>
             <StatsCards result={derivedResult} />
 
             <section className="charts-grid section-grid">
-              <VelocityChart velocity={result?.velocity ?? []} />
+              <VelocityChart velocity={result?.velocity ?? []} topicMap={topicMap} />
               <MomentumChart momentum={dashboardMomentum} topicMap={topicMap} />
             </section>
 
@@ -379,7 +311,7 @@ export default function Dashboard({ demo = false, sampleResult = null, sampleQue
               onViewAll={() => setActivePage('Trends')}
             />
 
-            <div style={{ marginTop: '24px' }}>{papersTable}</div>
+            {papersTable}
           </>
         )}
 
@@ -390,7 +322,7 @@ export default function Dashboard({ demo = false, sampleResult = null, sampleQue
               <p>Publication velocity and forecast patterns for the current query.</p>
             </div>
             <section className="charts-grid section-grid">
-              <VelocityChart velocity={result?.velocity ?? []} />
+              <VelocityChart velocity={result?.velocity ?? []} topicMap={topicMap} />
               <ForecastChart forecast={result?.forecast ?? []} topicMap={topicMap} />
             </section>
             <TopicTable
@@ -427,7 +359,7 @@ export default function Dashboard({ demo = false, sampleResult = null, sampleQue
               <div className="glass-card rim-light combined-momentum-card">
                 <div className="chart-header">
                   <h2 className="chart-title">Predicted topic scores</h2>
-                  <span className="material-symbols-outlined">insights</span>
+                  <span className="material-symbols-outlined" aria-hidden="true">insights</span>
                 </div>
                 <div className="chart-body">
                   <p className="metric-label">
@@ -473,21 +405,23 @@ export default function Dashboard({ demo = false, sampleResult = null, sampleQue
               <h2>Research gaps</h2>
               <p>Research ideas based on the main topics in your query.</p>
             </div>
-            <ResearchGaps gaps={result?.research_gaps ?? []} warnings={result?.warnings ?? []} />
+            <ResearchGaps
+              gaps={result?.research_gaps ?? []}
+              onGenerate={result?.top_accelerating?.length ? generateGaps : undefined}
+              loading={currentGapRequest.loading}
+              busy={gapRequest.loading}
+              error={currentGapRequest.error}
+            />
           </div>
         )}
 
-        {activePage === 'Settings' && (
-          <div className="page-section empty-state">
-            Settings are not available yet. Use the dashboard to analyze a topic.
-          </div>
+        {activePage === 'Library' && (
+          <LibraryPage library={library} savedKeys={savedKeys} onToggleSave={toggleSave} onOpenHistory={openHistory} loading={loading} />
         )}
 
-        {activePage === 'Support' && (
-          <div className="page-section empty-state">
-            Support is not available yet. Try running an analysis from the dashboard.
-          </div>
-        )}
+        {activePage === 'Settings' && <SettingsPage usage={usage} library={library} demo={demo} />}
+
+        {activePage === 'Support' && <SupportPage />}
       </main>
     </div>
   )

@@ -5,6 +5,7 @@ const navItems = [
   { label: 'Forecast', icon: 'query_stats' },
   { label: 'Papers', icon: 'description' },
   { label: 'Gaps', icon: 'travel_explore' },
+  { label: 'Library', icon: 'bookmarks' },
 ]
 
 export default function Sidebar({ activePage, onNavigate, onNewAnalysis, collapsed, user, demo = false }) {
@@ -19,7 +20,7 @@ export default function Sidebar({ activePage, onNavigate, onNewAnalysis, collaps
       </div>
 
       <nav className="sidebar-nav">
-        {navItems.map((item) => (
+        {navItems.filter((item) => !demo || item.label !== 'Library').map((item) => (
           <button
             key={item.label}
             type="button"
@@ -28,7 +29,7 @@ export default function Sidebar({ activePage, onNavigate, onNewAnalysis, collaps
             aria-label={collapsed ? item.label : undefined}
             onClick={() => onNavigate(item.label)}
           >
-            <span className="material-symbols-outlined">{item.icon}</span>
+            <span className="material-symbols-outlined" aria-hidden="true">{item.icon}</span>
             <span>{item.label}</span>
           </button>
         ))}
@@ -36,25 +37,25 @@ export default function Sidebar({ activePage, onNavigate, onNewAnalysis, collaps
 
       <div className="sidebar-footer">
         <button className="sidebar-button" type="button" title={collapsed ? 'New Analysis' : undefined} aria-label={collapsed ? 'New Analysis' : undefined} onClick={onNewAnalysis}>
-          <span className="material-symbols-outlined">add</span>
+          <span className="material-symbols-outlined" aria-hidden="true">add</span>
           <span className="button-label">New Analysis</span>
         </button>
 
         <div className="sidebar-footer-links">
           <button className="sidebar-footer-link" type="button" title={collapsed ? 'Settings' : undefined} aria-label={collapsed ? 'Settings' : undefined} onClick={() => onNavigate('Settings')}>
-            <span className="material-symbols-outlined">settings</span>
+            <span className="material-symbols-outlined" aria-hidden="true">settings</span>
             <span className="button-label">Settings</span>
           </button>
           <button className="sidebar-footer-link" type="button" title={collapsed ? 'Support' : undefined} aria-label={collapsed ? 'Support' : undefined} onClick={() => onNavigate('Support')}>
-            <span className="material-symbols-outlined">help_outline</span>
+            <span className="material-symbols-outlined" aria-hidden="true">help_outline</span>
             <span className="button-label">Support</span>
           </button>
         </div>
 
         <div className="profile-card">
-          <span className="profile-initial" aria-hidden="true">{user?.email?.[0]?.toUpperCase() ?? 'P'}</span>
+          <span className="profile-initial" aria-hidden="true">{(user?.name || user?.email)?.[0]?.toUpperCase() ?? 'P'}</span>
           <div className="profile-meta">
-            <span className="name">{user?.email ?? (demo ? 'Example preview' : 'PaperMind')}</span>
+            <span className="name">{user?.name ?? (demo ? 'Example preview' : 'PaperMind')}</span>
             <span className="role">{demo ? 'Read-only example' : 'Research workspace'}</span>
           </div>
         </div>
