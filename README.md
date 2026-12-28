@@ -369,13 +369,25 @@ Passwords are stored as salted scrypt hashes, and sessions last seven days. `/he
 
 To run the account tests on PostgreSQL as well, set `TEST_DATABASE_URL` to an empty throwaway database. Its tables are dropped.
 
-## Deploying to Render
+## Deploying
 
-`render.yaml` describes the database, the API and the website.
+The database runs on Neon, the API on Google Cloud Run and the website on Render. All three have free allowances. Push the code to GitHub first.
 
-1. Push the code to GitHub. In Render choose **New > Blueprint** and select the repository.
-2. Enter the requested values. `VITE_API_URL` is the API's address and `ALLOWED_ORIGINS` is the website's address, both starting with `https://` and without a trailing slash.
-3. After the first deploy, check both addresses in Render. If either differs from what you entered, correct the variable and redeploy that service. The website must be rebuilt when a `VITE_` variable changes.
-4. Add the website's address to **Authorized JavaScript origins** in Google Cloud Console.
+**1. Database (Neon).** Create a project in the Singapore region and copy its connection string (`postgresql://...`). The API creates its tables on first start.
 
-The API needs an instance with 2 GB of memory. Free PostgreSQL databases on Render are deleted about 30 days after creation.
+**2. API (Cloud Run).** Set a budget alert under Billing first, because use beyond the free allowance is charged. On the Cloud Run page:
+
+1. Select **Connect repository**, choose this GitHub repository and branch, set **Build Type** to **Dockerfile** and leave the location as `/Dockerfile`.
+2. Region: `asia-south1` (Mumbai). Authentication: allow public access. The API checks sign-in itself.
+3. Billing: request-based. Memory: **2 GiB**. CPU: 1. Minimum instances: 0. Maximum instances: **1**, because running searches are tracked in memory. Turn on startup CPU boost. Keep the 300 second request timeout.
+4. Add the variables `DATABASE_URL`, `GEMINI_API_KEY`, `GOOGLE_CLIENT_ID` and `ALLOWED_ORIGINS`. `ALLOWED_ORIGINS` is the website's address from step 3; correct it once you know it.
+
+Opening `/health` on the new address should show `{"status":"ok"}`.
+
+**3. Website (Render).** Choose **New > Blueprint** and select the repository. Set `VITE_API_URL` to the Cloud Run address and `VITE_GOOGLE_CLIENT_ID` to your client ID. Rebuild the site whenever a `VITE_` variable changes.
+
+**4. Connect them.** Put the website's address in `ALLOWED_ORIGINS` on Cloud Run, and in **Authorized JavaScript origins** in Google Cloud Console. Addresses start with `https://` and have no trailing slash.
+
+To reset a user's password, run `backend.reset_password` on your own computer with `DATABASE_URL` set to the Neon connection string.
+
+To try the container locally: `podman build --format docker -t papermind-api .` and then `podman run --env-file backend/.env -p 8080:8080 papermind-api`.

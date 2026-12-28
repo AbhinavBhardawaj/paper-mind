@@ -162,3 +162,11 @@ def test_older_sqlite_file_is_upgraded(monkeypatch, tmp_path):
     db.init_db()
     db.init_db()
     assert _login(TestClient(api.app), "old password", "a@example.com").status_code == 200
+
+
+def test_cloud_run_refuses_to_store_accounts_on_its_own_disk(monkeypatch, tmp_path):
+    monkeypatch.setenv("K_SERVICE", "papermind-api")
+    monkeypatch.setenv("DATABASE_URL", "")
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "x.db"))
+    with pytest.raises(RuntimeError, match="DATABASE_URL"):
+        db.init_db()

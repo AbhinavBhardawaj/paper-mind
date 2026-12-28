@@ -75,6 +75,8 @@ def connect():
 
 def init_db():
     if not database_url():
+        if os.getenv("K_SERVICE"):  # set by Cloud Run, whose disk is wiped on every restart
+            raise RuntimeError("Set DATABASE_URL: accounts cannot be stored on Cloud Run's own disk.")
         path = database_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch(mode=0o600, exist_ok=True)

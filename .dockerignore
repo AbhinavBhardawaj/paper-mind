@@ -1,0 +1,8 @@
+# Only what the API needs. Never copy .env files into an image.
+*
+!backend
+!ml
+!requirements.txt
+**/.env
+**/.env.*
+**/__pycache__

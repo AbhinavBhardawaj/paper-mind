@@ -2,7 +2,10 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import sampleResult from '../assets/sample-result.json'
 import VelocityChart from '../components/VelocityChart'
+import MomentumChart from '../components/MomentumChart'
+import ForecastChart from '../components/ForecastChart'
 import ResearchGaps from '../components/ResearchGaps'
+import { arxivUrl, dateText } from '../lib/papers'
 import { useAuth } from '../auth/AuthContext'
 
 const SAMPLE_QUERY = 'quantum computing'
@@ -13,6 +16,10 @@ const STEPS = [
   ['Measure and project growth', 'Publication and citation trends show which topics are gaining momentum.'],
   ['Suggest research ideas', 'The system proposes hypotheses that connect two fields.'],
 ]
+
+const TOP_PAPERS = [...sampleResult.papers]
+  .sort((a, b) => (b.citation_count ?? 0) - (a.citation_count ?? 0))
+  .slice(0, 4)
 
 function createSeries(result) {
   const groups = new Map()
@@ -186,10 +193,25 @@ export default function LandingPage() {
         </section>
 
         <section className="landing-section sample-section site-container">
-          <div className="section-intro"><h2>What you get</h2><p>Explore the same analysis components used in the dashboard.</p></div>
+          <div className="section-intro"><h2>What you get</h2><p>These are real results from one search for “{SAMPLE_QUERY}”.</p></div>
           <div className="sample-components">
-            <VelocityChart velocity={sampleResult.velocity ?? []} topicMap={sampleResult.topic_map} compact />
-            <div className="sample-gap-preview"><ResearchGaps gaps={sampleResult.research_gaps ?? []} /></div>
+            <div className="sample-stack">
+              <VelocityChart velocity={sampleResult.velocity} topicMap={sampleResult.topic_map} compact />
+              <MomentumChart momentum={sampleResult.momentum} topicMap={sampleResult.topic_map} />
+            </div>
+            <ResearchGaps gaps={sampleResult.research_gaps.slice(0, 1)} />
+            <ForecastChart forecast={sampleResult.forecast} topicMap={sampleResult.topic_map} />
+            <div className="glass-card">
+              <h2 className="chart-title">Most cited papers</h2>
+              <ol className="sample-papers">
+                {TOP_PAPERS.map((paper) => (
+                  <li key={paper.id}>
+                    <a href={arxivUrl(paper)} target="_blank" rel="noreferrer">{paper.title}</a>
+                    <span>{paper.citation_count} citations · {dateText(paper.published_date)}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
           </div>
           <Link className="site-button secondary-button sample-link" to="/demo">See the full example</Link>
         </section>
